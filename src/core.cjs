@@ -58,13 +58,19 @@ function fail(code, reason, input, cause) {
   throw new PathCageError(code, reason, input, cause);
 }
 
-// Reserved device names are matched with or without one extension.
-// "con.txt.bak" is a valid file name, so only one dot-isolated suffix counts.
-const WINDOWS_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.[^.]*)?$/i;
+// Reserved device names are matched before the first dot. Windows reserves
+// the device stem even when several extensions follow it.
+const WINDOWS_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+function isWindowsDeviceName(value) {
+  return WINDOWS_DEVICE_RE.test(value.split('.', 1)[0]);
+}
 // C0 and C1 controls plus bidirectional formatting characters. Bidi overrides
 // (U+202E and friends) are invisible and reverse the rendered order of the
 // characters that follow them, which is the classic filename spoofing trick.
 const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+const WINDOWS_INVALID_FILENAME_RE = /[<>:"|?*]/;
+const WHITESPACE_RE = /\s/;
 const UNSAFE_FILENAME_RE = /[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 const DEFAULT_MAX_PATH_LENGTH = 4096;
 const MAX_SYMLINK_HOPS = 40;
@@ -234,7 +240,7 @@ function inspectUnicodeHazards(value, input) {
         input
       );
     }
-    if (WINDOWS_DEVICE_RE.test(segment)) {
+    if (isWindowsDeviceName(segment)) {
       fail(
         CODE.UNICODE_NORMALIZATION,
         'a reserved device name appears under Unicode NFKC normalization',
@@ -354,7 +360,7 @@ function inspectDecodedLayer(decoded, input, depth) {
         input
       );
     }
-    if (WINDOWS_DEVICE_RE.test(part)) {
+    if (isWindowsDeviceName(part)) {
       fail(
         CODE.WINDOWS_DEVICE,
         'encoded reserved device name detected at decode layer ' + depth,
@@ -420,7 +426,7 @@ function inspectInput(input, options) {
     if (segment.includes(':')) {
       fail(CODE.ALTERNATE_DATA_STREAM, 'colon in path segment is not allowed', input);
     }
-    if (WINDOWS_DEVICE_RE.test(segment)) {
+    if (isWindowsDeviceName(segment)) {
       fail(CODE.WINDOWS_DEVICE, 'reserved Windows device name is not allowed', input);
     }
     if (segment !== '..' && (segment.endsWith('.') || segment.endsWith(' '))) {
@@ -466,7 +472,10 @@ function assertSafePath(input, options) {
 
 function applyDevicePrefix(candidate, replacement) {
   if (candidate === '') return candidate;
-  return WINDOWS_DEVICE_RE.test(candidate) ? replacement + candidate : candidate;
+  const normalizedCandidate = candidate.normalize('NFKC');
+  return isWindowsDeviceName(candidate) || isWindowsDeviceName(normalizedCandidate)
+    ? replacement + candidate
+    : candidate;
 }
 
 function scrubFilename(text, replacement) {
@@ -478,6 +487,21 @@ function scrubFilename(text, replacement) {
   return candidate.replace(/[. ]+$/g, '');
 }
 
+function hasFilenameSafetyViolation(value) {
+  return value.includes('/') ||
+    value.includes('\\') ||
+    CONTROL_RE.test(value) ||
+    WINDOWS_INVALID_FILENAME_RE.test(value);
+}
+
+function hasReplacementSafetyViolation(value) {
+  return hasFilenameSafetyViolation(value) || WHITESPACE_RE.test(value) || value.includes('.');
+}
+
+function hasFinalFilenameSafetyViolation(value) {
+  return hasFilenameSafetyViolation(value) || /[. ]$/.test(value) || isWindowsDeviceName(value);
+}
+
 /**
  * Turn arbitrary text into a single safe, flat filename.
  * Directory components, separators, control characters and Windows hazards
@@ -486,8 +510,8 @@ function scrubFilename(text, replacement) {
  * Compatibility normalization runs first so that fullwidth separators and
  * dots cannot become real separators after the value leaves this function.
  * The fallback value goes through the same scrubbing as the input, and the
- * device-name check runs again after truncation, so neither path can return
- * a reserved name.
+ * device-name check runs again after truncation in both literal and NFKC
+ * forms, so neither path can return a reserved name.
  */
 function sanitizeFilename(input, options) {
   const opts = normalizeOptions(options);
@@ -501,14 +525,14 @@ function sanitizeFilename(input, options) {
     fail(CODE.LIMIT_EXCEEDED, 'filename exceeds maxPathLength', input);
   }
   const replacement = opts.replacement === undefined ? '_' : opts.replacement;
+  const normalizedReplacement = typeof replacement === 'string' ? replacement.normalize('NFKC') : '';
   if (
     typeof replacement !== 'string' ||
     replacement.length !== 1 ||
-    replacement.includes('/') ||
-    replacement.includes('\\') ||
-    CONTROL_RE.test(replacement)
+    hasReplacementSafetyViolation(replacement) ||
+    hasReplacementSafetyViolation(normalizedReplacement)
   ) {
-    fail(CODE.INVALID_INPUT, 'replacement must be a single safe character', replacement);
+    fail(CODE.INVALID_INPUT, 'replacement must be a single safe filename character', replacement);
   }
   let value = input.normalize('NFKC');
   if (opts.decodeCheck === true) {
@@ -533,7 +557,13 @@ function sanitizeFilename(input, options) {
       candidate = candidate.slice(0, maxLength).replace(/[. ]+$/g, '');
     }
   }
-  if (candidate === '' || candidate.includes('/') || candidate.includes('\\') || CONTROL_RE.test(candidate)) {
+  const normalizedCandidate = candidate.normalize('NFKC');
+  if (
+    candidate === '' ||
+    normalizedCandidate === '' ||
+    hasFinalFilenameSafetyViolation(candidate) ||
+    hasFinalFilenameSafetyViolation(normalizedCandidate)
+  ) {
     fail(CODE.INVALID_INPUT, 'sanitized filename is not safe', input);
   }
   return candidate;

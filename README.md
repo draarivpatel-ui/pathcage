@@ -13,7 +13,7 @@ Zero-dependency path traversal, zip-slip and symlink-escape protection for Node.
 - **Unicode aware.** Rejects compatibility lookalikes (fullwidth slashes and dots) that become separators under NFKC normalization, and bidirectional control characters used for filename spoofing.
 - **Archive aware.** Validates archive entry paths, link targets, file counts, sizes, compression ratios and normalization-insensitive collisions.
 
-**Tests:** 199 passing with `npm test` (Node 18+).
+**Tests:** 204 passing with `npm test` (Node 18+).
 
 ## Install
 
@@ -88,7 +88,7 @@ sanitizeFilename('file.txt:hidden');      // => 'file.txt_hidden'
 sanitizeFilename('', { fallback: 'CON' });// => '_CON'
 ```
 
-Options: `replacement` (default `'_'`), `fallback`, `maxLength` (default `255`), `decodeCheck`, `maxPathLength` (default `4096`).
+Options: `replacement` (default `'_'`), `fallback`, `maxLength` (default `255`), `decodeCheck`, `maxPathLength` (default `4096`). The replacement must be a single character, and both its literal and NFKC forms are checked for separators, controls, Windows-invalid characters, whitespace and dots. The final filename is checked in both literal and NFKC forms, including reserved Windows device names.
 
 ### `validateArchiveEntry(entry, options?)`
 

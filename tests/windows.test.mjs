@@ -47,14 +47,23 @@ test('all reserved Windows device names are rejected with and without extensions
     numbered.push('COM' + i, 'LPT' + i);
   }
   for (const name of [...base, ...numbered]) {
-    for (const vector of [name, name.toLowerCase(), name + '.txt', name + '.']) {
+    for (const vector of [name, name.toLowerCase(), name + '.txt', name + '.', name + '.tar.gz']) {
       throwsCode(() => cjs.resolveSafePath(vector, opts), C.WINDOWS_DEVICE, vector);
     }
   }
 });
 
+test('multi-extension device names are rejected before the first dot', () => {
+  for (const vector of ['con.txt.bak', 'CON.tar.gz', 'COM1.one.two', 'LPT9.tar.gz']) {
+    throwsCode(() => cjs.resolveSafePath(vector, opts), C.WINDOWS_DEVICE, vector);
+  }
+  for (const vector of ['COM\u00B9.tar.gz', 'LPT\u00B2.one.two']) {
+    throwsCode(() => cjs.resolveSafePath(vector, opts), C.UNICODE_NORMALIZATION, vector);
+  }
+});
+
 test('non-device names that merely start with a device prefix are allowed', () => {
-  for (const vector of ['con.txt.bak', 'COM10', 'LPT0', 'nulified', 'auxiliary.txt']) {
+  for (const vector of ['COM10', 'COM10.tar.gz', 'LPT0', 'nulified', 'auxiliary.txt', 'converse.tar.gz']) {
     assert.equal(
       cjs.resolveSafePath(vector, opts),
       path.join(ROOT, vector)
@@ -97,6 +106,64 @@ test('sanitizeFilename honors replacement, fallback and maxLength', () => {
     () => cjs.sanitizeFilename('a:b', { replacement: '::' }),
     cjs.CODE.INVALID_INPUT
   );
+});
+
+test('sanitizeFilename rejects replacement characters that break the Windows invariant', () => {
+  for (const replacement of [':', '*', '?', '"', '<', '>', '|', ' ', '.']) {
+    throwsCode(
+      () => cjs.sanitizeFilename('a:b', { replacement }),
+      cjs.CODE.INVALID_INPUT,
+      'replacement ' + JSON.stringify(replacement)
+    );
+  }
+  assert.equal(cjs.sanitizeFilename('a:b', { replacement: '-' }), 'a-b');
+});
+
+test('sanitizeFilename rejects NFKC compatibility replacements and preserves safe behavior', () => {
+  for (const replacement of [
+    '\uFF1A', '\uFF0F', '\uFF0E', '\uFF0A', '\uFF3C', '\uFF1F',
+    '\uFF02', '\uFF1C', '\uFF1E', '\uFF5C', '\u3000',
+  ]) {
+    throwsCode(
+      () => cjs.sanitizeFilename('a:b', { replacement }),
+      cjs.CODE.INVALID_INPUT,
+      'replacement U+' + replacement.codePointAt(0).toString(16).toUpperCase()
+    );
+  }
+  assert.equal(cjs.sanitizeFilename('a:b', { replacement: '_' }), 'a_b');
+  assert.equal(cjs.sanitizeFilename('a:b', { replacement: '-' }), 'a-b');
+  assert.equal(cjs.sanitizeFilename('', { fallback: 'CON' }), '_CON');
+  assert.equal(cjs.sanitizeFilename('x'.repeat(300), { maxLength: 10 }), 'x'.repeat(10));
+});
+
+test('sanitizeFilename blocks NFKC device names formed by replacement characters', () => {
+  const windowsDevice = (value) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(value.split('.', 1)[0]);
+  for (const [replacement, input] of [
+    ['\u00B9', 'COM:'],
+    ['\u00B2', 'LPT:'],
+    ['\uFF13', 'COM:'],
+    ['\u00B9', 'COM:.txt'],
+    ['\u00B2', 'LPT:.log'],
+  ]) {
+    const result = cjs.sanitizeFilename(input, { replacement });
+    assert.equal(windowsDevice(result), false, input + ' literal ' + result);
+    assert.equal(windowsDevice(result.normalize('NFKC')), false, input + ' NFKC ' + result);
+  }
+});
+
+test('sanitizeFilename repeats the NFKC device check after truncation', () => {
+  const windowsDevice = (value) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(value.split('.', 1)[0]);
+  const result = cjs.sanitizeFilename('COM:x', { replacement: '\u00B9', maxLength: 4 });
+  assert.equal(result.length <= 4, true, result);
+  assert.equal(windowsDevice(result), false, result);
+  assert.equal(windowsDevice(result.normalize('NFKC')), false, result + ' NFKC');
+});
+
+test('sanitizeFilename prefixes compatibility spellings of device names', () => {
+  assert.equal(cjs.sanitizeFilename('COM\u00B9'), '_COM1');
+  assert.equal(cjs.sanitizeFilename('LPT\u00B2.txt'), '_LPT2.txt');
+  assert.equal(cjs.sanitizeFilename('CON.tar.gz'), '_CON.tar.gz');
+  assert.equal(cjs.sanitizeFilename('COM\u00B9.tar.gz'), '_COM1.tar.gz');
 });
 
 test('sanitizeFilename decodes percent-encoded names when requested', () => {

@@ -65,7 +65,7 @@ export interface ResolveOptions {
 }
 
 export interface FilenameOptions {
-  /** Replacement for unsafe characters. Default '_'. */
+  /** Replacement for unsafe characters. Its literal and NFKC forms must satisfy the filename safety policy. Default '_'. */
   replacement?: string;
   /** Value used if the sanitized name is empty. */
   fallback?: string;
