@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { cjs, ROOT, throwsCode } from './helpers.mjs';
 
 const opts = { root: ROOT };
@@ -169,4 +170,13 @@ test('sanitizeFilename prefixes compatibility spellings of device names', () => 
 test('sanitizeFilename decodes percent-encoded names when requested', () => {
   assert.equal(cjs.sanitizeFilename('%2e%2e%2fevil.txt', { decodeCheck: true }), 'evil.txt');
   assert.equal(cjs.sanitizeFilename('%2e%2e%2fevil.txt'), '%2e%2e%2fevil.txt');
+});
+
+test('sanitizeFilename handles a long internal space run quickly', () => {
+  const input = 'name' + ' '.repeat(50000) + '.txt';
+  const started = performance.now();
+  const result = cjs.sanitizeFilename(input, { maxPathLength: 60000, maxLength: 60000 });
+  const elapsed = performance.now() - started;
+  assert.equal(result, input);
+  assert.ok(elapsed < 1000, `sanitize took ${elapsed.toFixed(0)} ms`);
 });

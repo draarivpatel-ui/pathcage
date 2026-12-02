@@ -478,13 +478,19 @@ function applyDevicePrefix(candidate, replacement) {
     : candidate;
 }
 
+function stripTrailingDotsAndSpaces(value) {
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === '.' || value[end - 1] === ' ')) end -= 1;
+  return value.slice(0, end);
+}
+
 function scrubFilename(text, replacement) {
   const segments = text
     .split(/[\\/]/)
     .filter((part) => part !== '' && part !== '.' && part !== '..');
   let candidate = segments.length > 0 ? segments[segments.length - 1] : '';
   candidate = candidate.replace(UNSAFE_FILENAME_RE, replacement);
-  return candidate.replace(/[. ]+$/g, '');
+  return stripTrailingDotsAndSpaces(candidate);
 }
 
 function hasFilenameSafetyViolation(value) {
@@ -551,10 +557,10 @@ function sanitizeFilename(input, options) {
   }
   candidate = applyDevicePrefix(candidate, replacement);
   if (candidate.length > maxLength) {
-    candidate = candidate.slice(0, maxLength).replace(/[. ]+$/g, '');
+    candidate = stripTrailingDotsAndSpaces(candidate.slice(0, maxLength));
     candidate = applyDevicePrefix(candidate, replacement);
     if (candidate.length > maxLength) {
-      candidate = candidate.slice(0, maxLength).replace(/[. ]+$/g, '');
+      candidate = stripTrailingDotsAndSpaces(candidate.slice(0, maxLength));
     }
   }
   const normalizedCandidate = candidate.normalize('NFKC');
