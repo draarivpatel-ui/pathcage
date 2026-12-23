@@ -182,3 +182,61 @@ test('require() users get CommonJS type declarations identical to the ESM ones',
   assert.equal(entry.require.default, './cjs/index.cjs');
   assert.equal(read('types/index.d.cts'), read('types/index.d.ts'));
 });
+
+/* ------------------------- Link chains ------------------------- */
+
+const link = (name, linkTarget) => ({ path: name, type: 'symlink', linkTarget });
+
+test('symlink entries cannot be combined to leave the archive root', () => {
+  const chains = [
+    [link('x/y/d', '../..'), link('x/y/e', 'd/../out')],
+    [link('x/y/e', 'd/../out'), link('x/y/d', '../..')],
+    [link('p/q', '..'), link('p/q/l', '../x')],
+    [link('p/q/l', '../x'), link('p/q', '..')],
+    [link('P/Q', '..'), 'p/q/file'],
+    [link('x/y/d', '../..'), { path: 'h', type: 'hardlink', linkTarget: 'x/y/d/../../out' }],
+    ['a/b/c.txt', link('a', 'z')]
+  ];
+  for (const chain of chains) {
+    const label = JSON.stringify(chain);
+    throwsCode(() => cjs.createArchiveGuard({ allowSymlinks: true, allowHardlinks: true }).validateBatch(chain), C.ARCHIVE_LINK, label);
+    const state = { seen: new Set(), files: 0, totalSize: 0 };
+    throwsCode(() => chain.forEach((entry) => cjs.validateArchiveEntry(entry, { allowSymlinks: true, allowHardlinks: true, state })), C.ARCHIVE_LINK, label);
+  }
+  const guard = cjs.createArchiveGuard({ allowSymlinks: true });
+  guard.validateBatch([link('lib/so', '../real/so.1'), link('current', 'releases/1'), 'currently/a', 'real/so.1']);
+  guard.reset();
+  guard.validate('current/a');
+});
+
+test('symlinks on disk cannot be combined to leave the root', (t) => {
+  const made = linkedRoot(t, 'chain');
+  if (!made) return;
+  const { base, root } = made;
+  fs.mkdirSync(path.join(root, 'x', 'y'), { recursive: true });
+  fs.mkdirSync(path.join(base, 'out'));
+  fs.writeFileSync(path.join(base, 'out', 'secret'), 's');
+  const make = (target, name) => fs.symlinkSync(target, path.join(root, name));
+  make(path.join('..', '..'), 'x/y/d');
+  make('d/../out/secret', 'x/y/e');
+  make('d/../out/new', 'x/y/dangling');
+  make('x/y/e', 'outer');
+  make('x/y/d/x/y/../../../out', 'deep');
+  const cage = cjs.createCage(root, { allowSymlinksInsideRoot: true });
+  for (const name of ['x/y/e', 'x/y/dangling', 'outer', 'deep']) {
+    throwsCode(() => cage.realpathCheck(name), C.SYMLINK_ESCAPE, name);
+  }
+  assert.equal(cage.realpathCheck('x/y/d/real'), path.join(root, 'real'));
+});
+
+test('a path may cross at most 40 symlinks in total', (t) => {
+  const made = linkedRoot(t, 'budget');
+  if (!made) return;
+  const { root } = made;
+  fs.symlinkSync('.', path.join(root, 'l0'));
+  for (let i = 1; i < 8; i += 1) fs.symlinkSync('l' + (i - 1) + '/l' + (i - 1), path.join(root, 'l' + i));
+  const cage = cjs.createCage(root, { allowSymlinksInsideRoot: true });
+  assert.equal(cage.realpathCheck('l2'), root);
+  // The system may report its own loop limit first, so either code is right.
+  assert.throws(() => cage.realpathCheck('l7'), (error) => [C.LIMIT_EXCEEDED, C.SYMLINK_ESCAPE].includes(error.code));
+});

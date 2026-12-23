@@ -153,6 +153,8 @@ export interface ArchiveState {
   seen: Set<string>;
   files: number;
   totalSize: number;
+  /** Symlink entries seen so far. Created on first use. */
+  links?: Set<string>;
 }
 
 export interface ArchiveGuard {

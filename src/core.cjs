@@ -671,6 +671,23 @@ function collisionKey(value, options) {
   return options.caseInsensitive === true ? foldCase(value) : value.normalize('NFC');
 }
 
+/*
+ * True for targets such as "dir/../../x" that go down before they go up. When
+ * "dir" is itself a symlink, the kernel climbs from wherever it points, so the
+ * text of the target no longer says where it ends.
+ */
+function climbsAfterDescending(target) {
+  let descended = false;
+  for (const segment of target.split(/[\\/]/)) {
+    if (segment === '..') {
+      if (descended) return true;
+    } else if (segment !== '' && segment !== '.') {
+      descended = true;
+    }
+  }
+  return false;
+}
+
 function validateLinkTarget(entry, normalizedPath, options) {
   const target = entry.linkTarget;
   if (typeof target !== 'string' || target.length === 0) {
@@ -693,6 +710,9 @@ function validateLinkTarget(entry, normalizedPath, options) {
     fail(CODE.BACKSLASH_SEPARATOR, 'backslash separators in link target are not allowed', entry);
   }
   const flatTarget = target.replace(/\\/g, '/');
+  if (entry.type === 'symlink' && climbsAfterDescending(flatTarget)) {
+    fail(CODE.ARCHIVE_LINK, 'link target has a parent segment after a directory name', entry);
+  }
   // Inspect each ordinary segment with the host hygiene rules. Navigation
   // segments are handled by the explicit depth walk below.
   for (const segment of flatTarget.split('/')) {
@@ -806,6 +826,25 @@ function validateArchiveEntry(rawEntry, options) {
   if (state.seen.has(key)) {
     fail(CODE.ARCHIVE_COLLISION, 'duplicate or case-insensitive colliding archive path', rawEntry);
   }
+  // Nothing in an archive may sit below one of its own symlinks: the extractor
+  // would follow the link, and relative targets would start somewhere else.
+  if (state.links === undefined) state.links = new Set();
+  if (entry.type === 'hardlink' && state.links.size > 0 && climbsAfterDescending(entry.linkTarget)) {
+    fail(CODE.ARCHIVE_LINK, 'link target has a parent segment after a directory name', rawEntry);
+  }
+  for (const link of state.links) {
+    if (key.startsWith(link + '/')) {
+      fail(CODE.ARCHIVE_LINK, 'entry path goes through a symlink entry', rawEntry);
+    }
+  }
+  if (entry.type === 'symlink') {
+    for (const other of state.seen) {
+      if (other.startsWith(key + '/')) {
+        fail(CODE.ARCHIVE_LINK, 'symlink entry replaces a directory in the archive', rawEntry);
+      }
+    }
+    state.links.add(key);
+  }
   state.seen.add(key);
   state.files += 1;
   state.totalSize += entry.size;
@@ -821,7 +860,7 @@ function validateArchiveEntry(rawEntry, options) {
 
 function createArchiveGuard(options) {
   const opts = normalizeArchiveOptions(options);
-  const state = { seen: new Set(), files: 0, totalSize: 0 };
+  const state = { seen: new Set(), files: 0, totalSize: 0, links: new Set() };
 
   function validate(entry) {
     // validateArchiveEntry updates the supplied state on success.
@@ -841,6 +880,7 @@ function createArchiveGuard(options) {
 
   function reset() {
     state.seen.clear();
+    state.links.clear();
     state.files = 0;
     state.totalSize = 0;
   }
@@ -927,9 +967,6 @@ function resolveRealAncestor(target, options) {
  * level, including the final target, so a link leaf cannot escape the cage.
  */
 function canonicalizeInside(rootReal, relative, options, hops) {
-  if (hops > MAX_SYMLINK_HOPS) {
-    fail(CODE.LIMIT_EXCEEDED, 'too many symlink hops', relative);
-  }
   const queue = relative.split(path.sep).filter((part) => part !== '' && part !== '.');
   let current = rootReal;
   while (queue.length > 0) {
@@ -943,6 +980,10 @@ function canonicalizeInside(rootReal, relative, options, hops) {
     if (stat.isSymbolicLink()) {
       if (options.noSymlinks === true) {
         fail(CODE.FORBIDDEN_SYMLINK, 'symlink components are disabled', next);
+      }
+      hops.count += 1;
+      if (hops.count > MAX_SYMLINK_HOPS) {
+        fail(CODE.LIMIT_EXCEEDED, 'too many symlink hops', relative);
       }
       let link;
       try {
@@ -961,6 +1002,9 @@ function canonicalizeInside(rootReal, relative, options, hops) {
       if (driveTarget && (path.sep !== '\\' || !driveAbsolute)) {
         fail(CODE.SYMLINK_ESCAPE, 'drive-relative symlink target is not allowed', link);
       }
+      if (climbsAfterDescending(link)) {
+        fail(CODE.SYMLINK_ESCAPE, 'symlink target has a parent segment after a directory name', link);
+      }
       const rawResolved = path.isAbsolute(link)
         ? path.resolve(link)
         : path.resolve(path.dirname(next), link);
@@ -968,12 +1012,10 @@ function canonicalizeInside(rootReal, relative, options, hops) {
       if (!isInside(rootReal, resolved)) {
         fail(CODE.SYMLINK_ESCAPE, 'symlink target resolves outside the cage root', link);
       }
-      current = canonicalizeInside(
-        rootReal,
-        path.relative(rootReal, resolved),
-        options,
-        hops + 1
-      );
+      // Walk the target as written when possible, so every link on the way is
+      // held to the rules above and not only the first one.
+      const target = isInside(rootReal, rawResolved) ? rawResolved : resolved;
+      current = canonicalizeInside(rootReal, path.relative(rootReal, target), options, hops);
       continue;
     }
     current = next;
@@ -1069,7 +1111,7 @@ function createCage(rootDir, options) {
       const absolute = resolveSafePath(candidate, mergeOptions(merged, { root: rootReal }));
       relative = path.relative(rootReal, absolute);
     }
-    return canonicalizeInside(rootReal, relative, merged, 0);
+    return canonicalizeInside(rootReal, relative, merged, { count: 0 });
   }
 
   function assertInside(candidate, localOptions) {
