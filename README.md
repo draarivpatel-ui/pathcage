@@ -109,7 +109,7 @@ Validates one archive entry before extraction. Accepts a path string or an objec
 
 Rejects absolute paths, parent traversal, encoded traversal, backslashes, drive letters, UNC paths, device names, null bytes, link entries pointing outside the archive, entries over `maxFileSize`, totals over `maxTotalSize`, counts over `maxFiles`, compression ratios over `maxCompressionRatio`, and collisions that are visible to case-insensitive or normalization-insensitive filesystems. Sizes must be non-negative safe integers, compressed sizes of zero on non-empty entries are treated as bombs, link targets are length capped, and trailing slashes are folded so `dir` and `dir/` collide.
 
-Every link entry is rejected unless you set `allowSymlinks: true` or `allowHardlinks: true`. The other defaults are `maxFiles` 10000, `maxFileSize` 10 MiB, `maxTotalSize` 100 MiB and `maxCompressionRatio` 100.
+Symlink entries are rejected unless you set `allowSymlinks: true`, and hardlink entries unless you set `allowHardlinks: true`. The default limits are `maxFiles` 10000, `maxFileSize` 10 MiB, `maxTotalSize` 100 MiB and `maxCompressionRatio` 100.
 
 ### `createArchiveGuard(options?)`
 
