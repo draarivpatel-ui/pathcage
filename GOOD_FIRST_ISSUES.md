@@ -1,6 +1,6 @@
 # Good first issues
 
-Each item below is self-contained: one file or a small group of files, one behavior, one acceptance checklist. Comment on the issue to claim it, then open a pull request with the tests and the change together. All 15 items keep the library dependency free and work in both ESM and CJS.
+Each item below is self-contained: one file or a small group of files, one behavior, one acceptance checklist. Comment on its issue to claim it, or open one if there is none yet, then open a pull request with the tests and the change together. All 15 items keep the library dependency free and work in both ESM and CJS.
 
 ## 1. Express static adapter
 
@@ -44,7 +44,7 @@ Cover additional UNC and extended-length spellings: slash/backslash mixtures, `\
 
 Acceptance: each variant is rejected with `WINDOWS_UNC` or `WINDOWS_PREFIX`, and sanitizeFilename neutralizes them into a flat name.
 
-## 8. Percent-decoding layers
+## 8. Percent-decoding layers (done)
 
 Extend `decodeCheck` to inspect up to three decoding layers and report the layer at which traversal appeared.
 

@@ -51,7 +51,7 @@ tests/helpers.mjs     shared fixtures and assertion helpers
 
 ## Good first contributions
 
-See GOOD_FIRST_ISSUES.md for 15 scoped, modular tasks. Each is independent and has an explicit acceptance checklist. Claim one by commenting on the corresponding issue before starting.
+See GOOD_FIRST_ISSUES.md for 15 scoped, modular tasks. Each is independent and has an explicit acceptance checklist. Claim one by commenting on its issue before starting, or open one if there is none yet.
 
 ## Code of conduct
 
