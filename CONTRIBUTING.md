@@ -13,14 +13,15 @@ Thanks for helping make filesystem paths safer for everyone. This project is del
 
 ## Development setup
 
-No install step is required. The package has no dependencies.
+The package has no runtime dependencies. `npm test` needs no install step. The fuzz tests need `npm ci` first.
 
 ```sh
 node --version        # 18 or newer
 npm test              # node --test tests/*.test.mjs
+npm run test:fuzz     # needs npm ci
 ```
 
-The suite has 199 tests covering traversal, Windows syntax, archives, symlinks, Unicode normalization, encoding layers, error metadata, ESM/CJS/typings parity and vector matrices. A change is not done until all 199 pass.
+The suite covers traversal, Windows syntax, archives, symlinks, Unicode normalization, encoding layers, error metadata, ESM/CJS/typings parity and vector matrices. A change is not done until every test passes.
 
 ## Project layout
 
@@ -29,6 +30,7 @@ src/core.cjs          shared implementation, used by both module formats
 src/index.mjs         ESM entry point (createRequire bridge to core.cjs)
 cjs/index.cjs         CommonJS entry point
 types/index.d.ts      strict TypeScript declarations
+types/index.d.cts     the same declarations for require() users, keep the two files equal
 tests/*.test.mjs      node:test suites
 tests/helpers.mjs     shared fixtures and assertion helpers
 ```
