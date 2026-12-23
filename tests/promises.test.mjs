@@ -233,8 +233,8 @@ test('a path may cross at most 40 symlinks in total', (t) => {
   const made = linkedRoot(t, 'budget');
   if (!made) return;
   const { root } = made;
-  fs.symlinkSync('.', path.join(root, 'l0'));
-  for (let i = 1; i < 8; i += 1) fs.symlinkSync('l' + (i - 1) + '/l' + (i - 1), path.join(root, 'l' + i));
+  fs.symlinkSync('.', path.join(root, 'l0'), 'dir');
+  for (let i = 1; i < 8; i += 1) fs.symlinkSync('l' + (i - 1) + '/l' + (i - 1), path.join(root, 'l' + i), 'dir');
   const cage = cjs.createCage(root, { allowSymlinksInsideRoot: true });
   assert.equal(cage.realpathCheck('l2'), root);
   // The system may report its own loop limit first, so either code is right.
