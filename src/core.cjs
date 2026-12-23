@@ -59,22 +59,24 @@ function fail(code, reason, input, cause) {
 }
 
 // Reserved device names are matched before the first dot. Windows reserves
-// the device stem even when several extensions follow it.
-const WINDOWS_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+// the device stem even when several extensions follow it, and ignores spaces
+// between the stem and the dot.
+const WINDOWS_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)$/i;
 
 function isWindowsDeviceName(value) {
-  return WINDOWS_DEVICE_RE.test(value.split('.', 1)[0]);
+  return WINDOWS_DEVICE_RE.test(stripTrailingDotsAndSpaces(value.split('.', 1)[0]));
 }
 // C0 and C1 controls plus bidirectional formatting characters. Bidi overrides
 // (U+202E and friends) are invisible and reverse the rendered order of the
 // characters that follow them, which is the classic filename spoofing trick.
-const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
 const WINDOWS_INVALID_FILENAME_RE = /[<>:"|?*]/;
 const WHITESPACE_RE = /\s/;
-const UNSAFE_FILENAME_RE = /[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const UNSAFE_FILENAME_RE = /[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 const DEFAULT_MAX_PATH_LENGTH = 4096;
 const MAX_SYMLINK_HOPS = 40;
 const MAX_DECODE_LAYERS = 8;
+const MAX_NAME_BYTES = 255;
 
 function isPlainObject(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -87,6 +89,7 @@ function isPlainObject(value) {
  * __proto__ setter when a JSON parsed bag carries a "__proto__" key, which lets
  * an option such as decodeCheck or noSymlinks leak in through the prototype
  * chain. Reserved keys are rejected instead of silently rewiring options.
+ * An undefined value means "not set", so it can never switch a default off.
  */
 function mergeOptions(...sources) {
   const target = {};
@@ -99,7 +102,7 @@ function mergeOptions(...sources) {
       if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
         fail(CODE.INVALID_INPUT, 'reserved option key is not allowed', key);
       }
-      target[key] = source[key];
+      if (source[key] !== undefined) target[key] = source[key];
     }
   }
   return target;
@@ -291,6 +294,15 @@ function decodePercentLayers(value, input, inspect) {
     seen.add(decoded.text);
     if (inspect) inspectDecodedLayer(decoded.text, input, depth);
     layer = decoded.text;
+  }
+  // Stopping early must not count as a pass: whatever is still encoded here
+  // was never inspected.
+  if (inspect && decodePercentOnce(layer).text !== layer) {
+    fail(
+      CODE.ENCODED_TRAVERSAL,
+      'input is still percent-encoded after ' + MAX_DECODE_LAYERS + ' layers',
+      input
+    );
   }
   return layer;
 }
@@ -493,6 +505,23 @@ function scrubFilename(text, replacement) {
   return stripTrailingDotsAndSpaces(candidate);
 }
 
+/*
+ * Cut a filename to maxLength characters without leaving half of a surrogate
+ * pair behind. Common filesystems store at most 255 bytes per name, so any
+ * limit up to 255 also applies to the UTF-8 size.
+ */
+function truncateFilename(value, maxLength) {
+  const maxBytes = maxLength <= MAX_NAME_BYTES ? MAX_NAME_BYTES : Infinity;
+  let end = 0;
+  let bytes = 0;
+  for (const char of value) {
+    bytes += Buffer.byteLength(char);
+    if (end + char.length > maxLength || bytes > maxBytes) break;
+    end += char.length;
+  }
+  return end === value.length ? value : stripTrailingDotsAndSpaces(value.slice(0, end));
+}
+
 function hasFilenameSafetyViolation(value) {
   return value.includes('/') ||
     value.includes('\\') ||
@@ -556,13 +585,8 @@ function sanitizeFilename(input, options) {
     fail(CODE.INVALID_INPUT, 'filename has no safe characters left', input);
   }
   candidate = applyDevicePrefix(candidate, replacement);
-  if (candidate.length > maxLength) {
-    candidate = stripTrailingDotsAndSpaces(candidate.slice(0, maxLength));
-    candidate = applyDevicePrefix(candidate, replacement);
-    if (candidate.length > maxLength) {
-      candidate = stripTrailingDotsAndSpaces(candidate.slice(0, maxLength));
-    }
-  }
+  candidate = truncateFilename(candidate, maxLength);
+  candidate = truncateFilename(applyDevicePrefix(candidate, replacement), maxLength);
   const normalizedCandidate = candidate.normalize('NFKC');
   if (
     candidate === '' ||
@@ -624,14 +648,27 @@ function normalizeArchiveEntry(raw) {
 }
 
 /*
- * Unicode canonical normalization folds the names that case-insensitive
- * filesystems (APFS, HFS+, NTFS with normalization) treat as the same file,
- * and trailing separators fold "dir" and "dir/". Both would otherwise allow
- * a later entry to silently overwrite an earlier one.
+ * Case-insensitive filesystems compare names by full case folding, so a
+ * sharp s equals "ss" and the long s equals "s" on macOS. JavaScript has no
+ * casefold(), but lower, upper, lower gives the same groups. The dotless i is
+ * kept apart because its uppercase form is a plain I while no filesystem
+ * treats the two letters as one name.
  */
-function archiveKey(normalizedPath, options) {
-  const canonical = normalizedPath.normalize('NFC');
-  return options.caseInsensitive === true ? canonical.toLowerCase() : canonical;
+function foldCase(value) {
+  return value
+    .normalize('NFC')
+    .split('\u0131')
+    .map((part) => part.toLowerCase().toUpperCase().toLowerCase())
+    .join('\u0131')
+    .normalize('NFC');
+}
+
+/*
+ * Names that a filesystem may store as one file share a key. Without it a
+ * later entry could silently overwrite an earlier one.
+ */
+function collisionKey(value, options) {
+  return options.caseInsensitive === true ? foldCase(value) : value.normalize('NFC');
 }
 
 function validateLinkTarget(entry, normalizedPath, options) {
@@ -765,7 +802,7 @@ function validateArchiveEntry(rawEntry, options) {
       fail(CODE.ARCHIVE_ZIP_BOMB, 'compression ratio exceeds maxCompressionRatio', rawEntry);
     }
   }
-  const key = archiveKey(normalized, opts);
+  const key = collisionKey(normalized, opts);
   if (state.seen.has(key)) {
     fail(CODE.ARCHIVE_COLLISION, 'duplicate or case-insensitive colliding archive path', rawEntry);
   }
@@ -876,7 +913,7 @@ function resolveRealAncestor(target, options) {
       if (error.code === 'ENAMETOOLONG') {
         fail(CODE.LIMIT_EXCEEDED, 'path is too long for the filesystem', target, error);
       }
-      if (error.code !== 'ENOENT') throw error;
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
       const parent = path.dirname(realCursor);
       if (parent === realCursor) return target;
       tail.push(path.basename(realCursor));
@@ -944,15 +981,36 @@ function canonicalizeInside(rootReal, relative, options, hops) {
   return current;
 }
 
+/*
+ * Decide the symlink policy from one option bag. allowSymlinksInsideRoot: true
+ * wins, and only the literal false turns noSymlinks off, so a missing or
+ * mistyped value never loosens the cage.
+ */
+function resolveSymlinkPolicy(source, fallback) {
+  if (source.allowSymlinksInsideRoot === true) return false;
+  if (source.noSymlinks !== undefined) return source.noSymlinks !== false;
+  if (source.allowSymlinksInsideRoot === false) return true;
+  return fallback;
+}
+
 function normalizeCageOptions(rootDir, options) {
   const opts = normalizeOptions(options);
   if (typeof rootDir !== 'string' || rootDir.length === 0) {
     fail(CODE.INVALID_ROOT, 'rootDir must be a non-empty string', rootDir);
   }
-  if (opts.noSymlinks === undefined) opts.noSymlinks = true;
-  if (opts.allowSymlinksInsideRoot === true) opts.noSymlinks = false;
+  opts.noSymlinks = resolveSymlinkPolicy(opts, true);
   if (opts.caseInsensitive === undefined) opts.caseInsensitive = true;
   return opts;
+}
+
+/* Hold the part of an absolute candidate below the root to the name rules. */
+function inspectAbsoluteTail(relative, candidate, options) {
+  try {
+    inspectInput(relative.split(path.sep).join('/'), options);
+  } catch (error) {
+    if (error instanceof PathCageError) error.input = candidate;
+    throw error;
+  }
 }
 
 /** Create a cage bound to a root directory. */
@@ -975,12 +1033,20 @@ function createCage(rootDir, options) {
   }
   const rootReal = resolveRealAncestor(root, opts);
 
+  // Options passed to one call override the cage options for that call.
+  function callOptions(localOptions) {
+    const local = mergeOptions(localOptions);
+    const merged = normalizeOptions(mergeOptions(opts, local, { root }));
+    merged.noSymlinks = resolveSymlinkPolicy(local, opts.noSymlinks);
+    return merged;
+  }
+
   function resolve(input, localOptions) {
     return resolveSafePath(input, mergeOptions(opts, localOptions, { root }));
   }
 
   function realpathCheck(candidate, localOptions) {
-    const merged = mergeOptions(opts, localOptions, { root });
+    const merged = callOptions(localOptions);
     if (typeof candidate !== 'string' || candidate.length === 0) {
       fail(CODE.INVALID_INPUT, 'path must be a non-empty string', candidate);
     }
@@ -991,8 +1057,12 @@ function createCage(rootDir, options) {
       // and silently bypass the strict noSymlinks policy that relative
       // inputs are held to.
       const absolute = path.resolve(candidate);
-      assertLexicalInside(root, absolute, candidate);
-      relative = path.relative(root, absolute);
+      // Results of this function are spelled through rootReal, which differs
+      // from root when an ancestor is an alias such as /var on macOS.
+      const base = !isInside(root, absolute) && isInside(rootReal, absolute) ? rootReal : root;
+      assertLexicalInside(base, absolute, candidate);
+      relative = path.relative(base, absolute);
+      if (relative !== '') inspectAbsoluteTail(relative, candidate, merged);
     } else {
       // Resolve relative inputs against the real root so that a symlinked
       // ancestor (for example /var on macOS) is never re-walked below here.
@@ -1011,10 +1081,10 @@ function createCage(rootDir, options) {
       fail(CODE.INVALID_INPUT, 'inputs must be an array', inputs);
     }
     const seen = new Set();
-    const sensitive = opts.caseInsensitive === true;
+    const merged = callOptions(localOptions);
     return inputs.map((input) => {
       const result = assertInside(input, localOptions);
-      const key = (sensitive ? result.toLowerCase() : result).normalize('NFC');
+      const key = collisionKey(result, merged);
       if (seen.has(key)) {
         fail(CODE.DUPLICATE_PATH, 'duplicate or case-insensitive colliding path', input);
       }
