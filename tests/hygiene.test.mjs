@@ -68,7 +68,7 @@ test('package manifest keeps runtime dependencies empty and fast-check developme
   assert.equal(pkg.name, 'pathcage');
   assert.equal(pkg.type, 'module');
   assert.equal(pkg.exports['.'].import, './src/index.mjs');
-  assert.equal(pkg.exports['.'].require, './cjs/index.cjs');
+  assert.equal(pkg.exports['.'].require.default, './cjs/index.cjs');
   assert.equal(pkg.exports['.'].types, './types/index.d.ts');
 });
 
