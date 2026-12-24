@@ -618,6 +618,9 @@ const ARCHIVE_DEFAULTS = Object.freeze({
 function normalizeArchiveOptions(options) {
   const base = normalizeOptions(options);
   const merged = mergeOptions(ARCHIVE_DEFAULTS, base);
+  // Both are on by default, and only the literal false turns them off.
+  merged.decodeCheck = merged.decodeCheck !== false;
+  merged.caseInsensitive = merged.caseInsensitive !== false;
   merged.maxFiles = asNonNegativeInteger(merged.maxFiles, ARCHIVE_DEFAULTS.maxFiles, 'maxFiles');
   merged.maxFileSize = asNonNegativeInteger(merged.maxFileSize, ARCHIVE_DEFAULTS.maxFileSize, 'maxFileSize');
   merged.maxTotalSize = asNonNegativeInteger(merged.maxTotalSize, ARCHIVE_DEFAULTS.maxTotalSize, 'maxTotalSize');
@@ -829,12 +832,34 @@ function validateArchiveEntry(rawEntry, options) {
   // Nothing in an archive may sit below one of its own symlinks: the extractor
   // would follow the link, and relative targets would start somewhere else.
   if (state.links === undefined) state.links = new Set();
-  if (entry.type === 'hardlink' && state.links.size > 0 && climbsAfterDescending(entry.linkTarget)) {
+  if (state.hardlinkTargets === undefined) state.hardlinkTargets = new Set();
+  // When symlinks are allowed, a path that climbs after descending can end
+  // somewhere else entirely: the descended part may be a symlink, and the
+  // kernel climbs from wherever that link points, so the text no longer says
+  // where the path ends. Refuse it in any entry order, before any symlink
+  // entry has been seen. Archives without symlinks keep paths such as
+  // a/../file.txt, which cannot diverge because no link can redirect them.
+  const linksPossible = opts.allowSymlinks === true || state.links.size > 0;
+  if (linksPossible && climbsAfterDescending(rawPath)) {
+    fail(CODE.ARCHIVE_LINK, 'entry path has a parent segment after a directory name', rawEntry);
+  }
+  if (entry.type === 'hardlink' && linksPossible && climbsAfterDescending(entry.linkTarget)) {
     fail(CODE.ARCHIVE_LINK, 'link target has a parent segment after a directory name', rawEntry);
   }
   for (const link of state.links) {
     if (key.startsWith(link + '/')) {
       fail(CODE.ARCHIVE_LINK, 'entry path goes through a symlink entry', rawEntry);
+    }
+  }
+  // link(2) does not follow a symlink everywhere. On Linux the hardlink becomes
+  // a second copy of the symlink, and its relative target then starts in another
+  // directory. So a hardlink may neither name a symlink entry nor pass one.
+  const targetKey = entry.type === 'hardlink' ? collisionKey(linkTarget.slice(1), opts) : null;
+  if (targetKey !== null) {
+    for (const link of state.links) {
+      if (targetKey === link || targetKey.startsWith(link + '/')) {
+        fail(CODE.ARCHIVE_LINK, 'hardlink target is or goes through a symlink entry', rawEntry);
+      }
     }
   }
   if (entry.type === 'symlink') {
@@ -843,8 +868,14 @@ function validateArchiveEntry(rawEntry, options) {
         fail(CODE.ARCHIVE_LINK, 'symlink entry replaces a directory in the archive', rawEntry);
       }
     }
+    for (const target of state.hardlinkTargets) {
+      if (target === key || target.startsWith(key + '/')) {
+        fail(CODE.ARCHIVE_LINK, 'symlink entry is or contains the target of a hardlink entry', rawEntry);
+      }
+    }
     state.links.add(key);
   }
+  if (targetKey !== null) state.hardlinkTargets.add(targetKey);
   state.seen.add(key);
   state.files += 1;
   state.totalSize += entry.size;
@@ -860,7 +891,7 @@ function validateArchiveEntry(rawEntry, options) {
 
 function createArchiveGuard(options) {
   const opts = normalizeArchiveOptions(options);
-  const state = { seen: new Set(), files: 0, totalSize: 0, links: new Set() };
+  const state = { seen: new Set(), files: 0, totalSize: 0, links: new Set(), hardlinkTargets: new Set() };
 
   function validate(entry) {
     // validateArchiveEntry updates the supplied state on success.
@@ -881,6 +912,7 @@ function createArchiveGuard(options) {
   function reset() {
     state.seen.clear();
     state.links.clear();
+    state.hardlinkTargets.clear();
     state.files = 0;
     state.totalSize = 0;
   }

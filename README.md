@@ -111,6 +111,15 @@ Rejects absolute paths, parent traversal, encoded traversal, backslashes, drive 
 
 Symlink entries are rejected unless you set `allowSymlinks: true`, and hardlink entries unless you set `allowHardlinks: true`. The default limits are `maxFiles` 10000, `maxFileSize` 10 MiB, `maxTotalSize` 100 MiB and `maxCompressionRatio` 100.
 
+What is refused, plainly:
+
+- A symlink target may not point outside the archive root, and may not climb after descending: `dir/../x` is refused for symlinks because the kernel climbs from wherever `dir` points.
+- A hardlink may not name a symlink entry or pass through one, in either entry order. On systems where `link(2)` does not follow symlinks, a hardlink to a symlink is a second copy of that symlink, and its relative target then starts in a different directory.
+- When `allowSymlinks: true` is set, an entry path or a hardlink target that climbs after descending is refused in any entry order, even before any symlink entry has been seen, because a later symlink could redirect the descended part. Archives that allow only hardlinks keep targets and entry paths such as `a/../file.txt`, which cannot diverge without symlinks.
+- `reset()` forgets every recorded entry, symlink and hardlink target, so the guard validates a fresh archive afterwards.
+
+The archive checks `decodeCheck` and `caseInsensitive` are on by default. Only the literal `false` turns them off; any other value, including `0`, `1`, `'true'` or `null`, leaves them on.
+
 ### `createArchiveGuard(options?)`
 
 Stateful wrapper around `validateArchiveEntry` that tracks cumulative limits and collisions across an entire archive.
