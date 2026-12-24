@@ -213,6 +213,16 @@ test('guard reset clears limits and seen paths', () => {
   guard.validate('b.txt');
 });
 
+test('guard reset clears recorded hardlink targets', () => {
+  const guard = cjs.createArchiveGuard({ allowSymlinks: true, allowHardlinks: true });
+  guard.validate({ path: 'h', type: 'hardlink', linkTarget: 'd/e/l' });
+  guard.reset();
+  // After a reset the guard validates a fresh archive, so the symlink must not
+  // collide with the hardlink target recorded before the reset.
+  guard.validate({ path: 'd/e/l', type: 'symlink', linkTarget: '../../x' });
+  assert.deepEqual(guard.stats(), { files: 1, totalSize: 0, paths: 1 });
+});
+
 test('validateBatch validates and records an entire archive', () => {
   const guard = cjs.createArchiveGuard();
   const results = guard.validateBatch([

@@ -155,6 +155,8 @@ export interface ArchiveState {
   totalSize: number;
   /** Symlink entries seen so far. Created on first use. */
   links?: Set<string>;
+  /** Hardlink targets seen so far, as archive-root-relative keys. Created on first use. */
+  hardlinkTargets?: Set<string>;
 }
 
 export interface ArchiveGuard {

@@ -833,7 +833,17 @@ function validateArchiveEntry(rawEntry, options) {
   // would follow the link, and relative targets would start somewhere else.
   if (state.links === undefined) state.links = new Set();
   if (state.hardlinkTargets === undefined) state.hardlinkTargets = new Set();
-  if (entry.type === 'hardlink' && state.links.size > 0 && climbsAfterDescending(entry.linkTarget)) {
+  // When symlinks are allowed, a path that climbs after descending can end
+  // somewhere else entirely: the descended part may be a symlink, and the
+  // kernel climbs from wherever that link points, so the text no longer says
+  // where the path ends. Refuse it in any entry order, before any symlink
+  // entry has been seen. Archives without symlinks keep paths such as
+  // a/../file.txt, which cannot diverge because no link can redirect them.
+  const linksPossible = opts.allowSymlinks === true || state.links.size > 0;
+  if (linksPossible && climbsAfterDescending(rawPath)) {
+    fail(CODE.ARCHIVE_LINK, 'entry path has a parent segment after a directory name', rawEntry);
+  }
+  if (entry.type === 'hardlink' && linksPossible && climbsAfterDescending(entry.linkTarget)) {
     fail(CODE.ARCHIVE_LINK, 'link target has a parent segment after a directory name', rawEntry);
   }
   for (const link of state.links) {
@@ -881,7 +891,7 @@ function validateArchiveEntry(rawEntry, options) {
 
 function createArchiveGuard(options) {
   const opts = normalizeArchiveOptions(options);
-  const state = { seen: new Set(), files: 0, totalSize: 0, links: new Set() };
+  const state = { seen: new Set(), files: 0, totalSize: 0, links: new Set(), hardlinkTargets: new Set() };
 
   function validate(entry) {
     // validateArchiveEntry updates the supplied state on success.
@@ -902,6 +912,7 @@ function createArchiveGuard(options) {
   function reset() {
     state.seen.clear();
     state.links.clear();
+    state.hardlinkTargets.clear();
     state.files = 0;
     state.totalSize = 0;
   }
