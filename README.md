@@ -147,7 +147,7 @@ Methods: `validate(entry)`, `validateBatch(entries)`, `stats()`, `reset()`.
 Creates a cage bound to a root directory. Methods:
 
 - `resolve(input)` lexically resolve an input underneath the root.
-- `realpathCheck(candidate)` resolve and verify every existing path component and symlink hop. Absolute and relative candidates are held to the same name rules and symlink policy.
+- `realpathCheck(candidate)` resolve and verify every existing path component and symlink hop. Absolute and relative candidates are held to the same name rules and symlink policy. When symlinks are allowed, one check follows at most 40 of them; the 41st fails with `LIMIT_EXCEEDED`. macOS follows only 32 links itself, so a longer chain can already fail there with `SYMLINK_ESCAPE`.
 - `assertInside(candidate)` alias of `realpathCheck`.
 - `validateBatch(inputs)` resolve a batch and reject duplicates or case-insensitive and Unicode-normalization collisions.
 
