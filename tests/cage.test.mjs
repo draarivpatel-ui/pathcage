@@ -226,6 +226,55 @@ test('cage realpathCheck rejects absolute paths outside the root', () => {
   assert.equal(cage.realpathCheck(inside), path.join(fs.realpathSync(root), 'ok.txt'));
 });
 
+// link-1 points at the file and link-n at link-(n - 1), so opening link-n follows exactly n links.
+function makeLinkChain(label, links) {
+  const t = makeTemp(label);
+  fs.writeFileSync(path.join(t.dir, 'target.txt'), 'data');
+  for (let n = 1; n <= links; n += 1) {
+    fs.symlinkSync(n === 1 ? 'target.txt' : 'link-' + (n - 1), path.join(t.dir, 'link-' + n));
+  }
+  return t.dir;
+}
+
+// macOS follows at most 32 links itself, so there the system refuses a longer chain before the budget does.
+function systemFollows(file) {
+  try {
+    fs.realpathSync.native(file);
+    return true;
+  } catch (error) {
+    if (error.code === 'ELOOP') return false;
+    throw error;
+  }
+}
+
+for (const links of [39, 40]) {
+  test('a chain of ' + links + ' symlinks is within the hop budget', () => {
+    const dir = makeLinkChain('hops-' + links, links);
+    if (!systemFollows(path.join(dir, 'link-' + links))) {
+      for (const api of [cjs, esm]) {
+        throwsCode(() => api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-' + links), C.SYMLINK_ESCAPE);
+      }
+      return;
+    }
+    const expected = path.join(fs.realpathSync(dir), 'target.txt');
+    for (const api of [cjs, esm]) {
+      assert.equal(api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-' + links), expected);
+    }
+  });
+}
+
+test('a chain of 41 symlinks exceeds the hop budget', () => {
+  const dir = makeLinkChain('hops-41', 41);
+  // The system may allow 40 and refuse 41, so ask about the longest chain that is still inside the budget.
+  const reachable = systemFollows(path.join(dir, 'link-40'));
+  const code = reachable ? C.LIMIT_EXCEEDED : C.SYMLINK_ESCAPE;
+  const reason = reachable ? 'too many symlink hops' : 'symlink loop detected while resolving the path';
+  for (const api of [cjs, esm]) {
+    const error = throwsCode(() => api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-41'), code);
+    assert.equal(error.reason, reason);
+  }
+});
+
 test('ESM and CJS cages agree on realpaths', () => {
   const t = makeTemp('parity');
   fs.mkdirSync(path.join(t.dir, 'sub'));
