@@ -226,6 +226,34 @@ test('cage realpathCheck rejects absolute paths outside the root', () => {
   assert.equal(cage.realpathCheck(inside), path.join(fs.realpathSync(root), 'ok.txt'));
 });
 
+// link-1 points at the file and link-n at link-(n - 1), so opening link-n follows exactly n links.
+function makeLinkChain(label, links) {
+  const t = makeTemp(label);
+  fs.writeFileSync(path.join(t.dir, 'target.txt'), 'data');
+  for (let n = 1; n <= links; n += 1) {
+    fs.symlinkSync(n === 1 ? 'target.txt' : 'link-' + (n - 1), path.join(t.dir, 'link-' + n));
+  }
+  return t.dir;
+}
+
+for (const links of [39, 40]) {
+  test('a chain of ' + links + ' symlinks is within the hop budget', () => {
+    const dir = makeLinkChain('hops-' + links, links);
+    const expected = path.join(fs.realpathSync(dir), 'target.txt');
+    for (const api of [cjs, esm]) {
+      assert.equal(api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-' + links), expected);
+    }
+  });
+}
+
+test('a chain of 41 symlinks exceeds the hop budget', () => {
+  const dir = makeLinkChain('hops-41', 41);
+  for (const api of [cjs, esm]) {
+    const error = throwsCode(() => api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-41'), C.LIMIT_EXCEEDED);
+    assert.equal(error.reason, 'too many symlink hops');
+  }
+});
+
 test('ESM and CJS cages agree on realpaths', () => {
   const t = makeTemp('parity');
   fs.mkdirSync(path.join(t.dir, 'sub'));
