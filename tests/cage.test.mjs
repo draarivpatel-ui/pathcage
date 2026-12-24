@@ -236,9 +236,26 @@ function makeLinkChain(label, links) {
   return t.dir;
 }
 
+// macOS follows at most 32 links itself, so there the system refuses a longer chain before the budget does.
+function systemFollows(file) {
+  try {
+    fs.realpathSync.native(file);
+    return true;
+  } catch (error) {
+    if (error.code === 'ELOOP') return false;
+    throw error;
+  }
+}
+
 for (const links of [39, 40]) {
   test('a chain of ' + links + ' symlinks is within the hop budget', () => {
     const dir = makeLinkChain('hops-' + links, links);
+    if (!systemFollows(path.join(dir, 'link-' + links))) {
+      for (const api of [cjs, esm]) {
+        throwsCode(() => api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-' + links), C.SYMLINK_ESCAPE);
+      }
+      return;
+    }
     const expected = path.join(fs.realpathSync(dir), 'target.txt');
     for (const api of [cjs, esm]) {
       assert.equal(api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-' + links), expected);
@@ -248,9 +265,14 @@ for (const links of [39, 40]) {
 
 test('a chain of 41 symlinks exceeds the hop budget', () => {
   const dir = makeLinkChain('hops-41', 41);
+  // The system may allow 40 and refuse 41, so ask about the longest chain that is still inside the budget.
+  const reachable = systemFollows(path.join(dir, 'link-40'));
   for (const api of [cjs, esm]) {
-    const error = throwsCode(() => api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-41'), C.LIMIT_EXCEEDED);
-    assert.equal(error.reason, 'too many symlink hops');
+    const error = throwsCode(
+      () => api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-41'),
+      reachable ? C.LIMIT_EXCEEDED : C.SYMLINK_ESCAPE
+    );
+    if (reachable) assert.equal(error.reason, 'too many symlink hops');
   }
 });
 
