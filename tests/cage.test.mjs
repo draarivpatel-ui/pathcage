@@ -267,12 +267,11 @@ test('a chain of 41 symlinks exceeds the hop budget', () => {
   const dir = makeLinkChain('hops-41', 41);
   // The system may allow 40 and refuse 41, so ask about the longest chain that is still inside the budget.
   const reachable = systemFollows(path.join(dir, 'link-40'));
+  const code = reachable ? C.LIMIT_EXCEEDED : C.SYMLINK_ESCAPE;
+  const reason = reachable ? 'too many symlink hops' : 'symlink loop detected while resolving the path';
   for (const api of [cjs, esm]) {
-    const error = throwsCode(
-      () => api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-41'),
-      reachable ? C.LIMIT_EXCEEDED : C.SYMLINK_ESCAPE
-    );
-    if (reachable) assert.equal(error.reason, 'too many symlink hops');
+    const error = throwsCode(() => api.createCage(dir, { allowSymlinksInsideRoot: true }).realpathCheck('link-41'), code);
+    assert.equal(error.reason, reason);
   }
 });
 
