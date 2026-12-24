@@ -829,6 +829,7 @@ function validateArchiveEntry(rawEntry, options) {
   // Nothing in an archive may sit below one of its own symlinks: the extractor
   // would follow the link, and relative targets would start somewhere else.
   if (state.links === undefined) state.links = new Set();
+  if (state.hardlinkTargets === undefined) state.hardlinkTargets = new Set();
   if (entry.type === 'hardlink' && state.links.size > 0 && climbsAfterDescending(entry.linkTarget)) {
     fail(CODE.ARCHIVE_LINK, 'link target has a parent segment after a directory name', rawEntry);
   }
@@ -837,14 +838,31 @@ function validateArchiveEntry(rawEntry, options) {
       fail(CODE.ARCHIVE_LINK, 'entry path goes through a symlink entry', rawEntry);
     }
   }
+  // link(2) does not follow a symlink everywhere. On Linux the hardlink becomes
+  // a second copy of the symlink, and its relative target then starts in another
+  // directory. So a hardlink may neither name a symlink entry nor pass one.
+  const targetKey = entry.type === 'hardlink' ? collisionKey(linkTarget.slice(1), opts) : null;
+  if (targetKey !== null) {
+    for (const link of state.links) {
+      if (targetKey === link || targetKey.startsWith(link + '/')) {
+        fail(CODE.ARCHIVE_LINK, 'hardlink target is or goes through a symlink entry', rawEntry);
+      }
+    }
+  }
   if (entry.type === 'symlink') {
     for (const other of state.seen) {
       if (other.startsWith(key + '/')) {
         fail(CODE.ARCHIVE_LINK, 'symlink entry replaces a directory in the archive', rawEntry);
       }
     }
+    for (const target of state.hardlinkTargets) {
+      if (target === key || target.startsWith(key + '/')) {
+        fail(CODE.ARCHIVE_LINK, 'symlink entry is or contains the target of a hardlink entry', rawEntry);
+      }
+    }
     state.links.add(key);
   }
+  if (targetKey !== null) state.hardlinkTargets.add(targetKey);
   state.seen.add(key);
   state.files += 1;
   state.totalSize += entry.size;
