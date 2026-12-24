@@ -618,6 +618,9 @@ const ARCHIVE_DEFAULTS = Object.freeze({
 function normalizeArchiveOptions(options) {
   const base = normalizeOptions(options);
   const merged = mergeOptions(ARCHIVE_DEFAULTS, base);
+  // Both are on by default, and only the literal false turns them off.
+  merged.decodeCheck = merged.decodeCheck !== false;
+  merged.caseInsensitive = merged.caseInsensitive !== false;
   merged.maxFiles = asNonNegativeInteger(merged.maxFiles, ARCHIVE_DEFAULTS.maxFiles, 'maxFiles');
   merged.maxFileSize = asNonNegativeInteger(merged.maxFileSize, ARCHIVE_DEFAULTS.maxFileSize, 'maxFileSize');
   merged.maxTotalSize = asNonNegativeInteger(merged.maxTotalSize, ARCHIVE_DEFAULTS.maxTotalSize, 'maxTotalSize');
