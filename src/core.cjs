@@ -563,7 +563,7 @@ function sanitizeFilename(input, options) {
   const normalizedReplacement = typeof replacement === 'string' ? replacement.normalize('NFKC') : '';
   if (
     typeof replacement !== 'string' ||
-    replacement.length !== 1 ||
+    !/^[^\uD800-\uDFFF]$/u.test(replacement) ||
     hasReplacementSafetyViolation(replacement) ||
     hasReplacementSafetyViolation(normalizedReplacement)
   ) {
