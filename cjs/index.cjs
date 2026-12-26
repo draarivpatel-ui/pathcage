@@ -1,5 +1,6 @@
 'use strict';
 
+const { validateTarEntry } = require('./adapters/tar.cjs');
 const core = require('../src/core.cjs');
 
 module.exports = {
@@ -8,6 +9,7 @@ module.exports = {
   resolveSafePath: core.resolveSafePath,
   assertSafePath: core.assertSafePath,
   sanitizeFilename: core.sanitizeFilename,
+  validateTarEntry,
   validateArchiveEntry: core.validateArchiveEntry,
   createArchiveGuard: core.createArchiveGuard,
   createCage: core.createCage,

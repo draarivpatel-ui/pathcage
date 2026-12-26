@@ -119,6 +119,16 @@ export interface ArchiveEntry {
   linkTarget?: string;
 }
 
+export interface TarHeader {
+  name: string;
+  type: ArchiveEntryType | 'link' | '0' | '\0' | '1' | '2' | '5';
+  size?: number;
+  linkname?: string | null;
+  longname?: string;
+  longlink?: string;
+  pax?: { path?: string; linkpath?: string } | null;
+}
+
 export interface ValidatedArchiveEntry {
   path: string;
   type: ArchiveEntryType;
@@ -181,6 +191,11 @@ export declare function validateArchiveEntry(
   entry: ArchiveEntry | string,
   options?: ArchiveOptions & { state?: ArchiveState }
 ): ValidatedArchiveEntry;
+/** Validate decoded tar metadata with the same limits as validateArchiveEntry. */
+export declare function validateTarEntry(
+  header: TarHeader,
+  options?: ArchiveOptions & { state?: ArchiveState }
+): ValidatedArchiveEntry;
 /** Create a stateful archive validator with cumulative limits. */
 export declare function createArchiveGuard(options?: ArchiveOptions): ArchiveGuard;
 /** Create a cage bound to one root directory. */
@@ -201,6 +216,7 @@ declare const pathcage: {
   assertSafePath: typeof assertSafePath;
   sanitizeFilename: typeof sanitizeFilename;
   validateArchiveEntry: typeof validateArchiveEntry;
+  validateTarEntry: typeof validateTarEntry;
   createArchiveGuard: typeof createArchiveGuard;
   createCage: typeof createCage;
   isInside: typeof isInside;
