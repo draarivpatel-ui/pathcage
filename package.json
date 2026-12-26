@@ -1,6 +1,6 @@
 {
   "name": "pathcage",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Zero-dependency path traversal, zip-slip and symlink-escape protection for Node.js",
   "repository": {
     "type": "git",
