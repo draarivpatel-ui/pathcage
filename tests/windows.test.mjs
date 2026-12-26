@@ -180,3 +180,11 @@ test('sanitizeFilename handles a long internal space run quickly', () => {
   assert.equal(result, input);
   assert.ok(elapsed < 1000, `sanitize took ${elapsed.toFixed(0)} ms`);
 });
+
+test('sanitizeFilename accepts one supplementary Unicode character as a replacement', () => {
+  const replacement = '\u{1F4CE}';
+  assert.equal(cjs.sanitizeFilename('notes:1.txt', { replacement }), 'notes' + replacement + '1.txt');
+  for (const invalid of [replacement + 'x', '\uD800', '\uDC00', '']) {
+    throwsCode(() => cjs.sanitizeFilename('notes:1.txt', { replacement: invalid }), C.INVALID_INPUT);
+  }
+});
