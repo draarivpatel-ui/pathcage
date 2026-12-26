@@ -38,7 +38,3 @@ export function tempDir(label) {
     }
   };
 }
-
-export function rootOption(root) {
-  return { root };
-}
