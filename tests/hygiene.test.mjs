@@ -67,7 +67,8 @@ test('package manifest keeps runtime dependencies empty and fast-check developme
   assert.deepEqual(pkg.devDependencies, { 'fast-check': '4.10.3' });
   assert.equal(pkg.name, 'pathcage');
   assert.equal(pkg.type, 'module');
-  assert.equal(pkg.exports['.'].import, './src/index.mjs');
+  assert.equal(Object.keys(pkg.exports['.'])[0], 'import');
+  assert.equal(pkg.exports['.'].import.default, './src/index.mjs');
   assert.equal(pkg.exports['.'].require.default, './cjs/index.cjs');
   assert.equal(pkg.exports['.'].types, './types/index.d.ts');
 });
