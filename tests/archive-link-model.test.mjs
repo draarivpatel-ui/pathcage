@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cjs, esm, throwsCode } from './helpers.mjs';
+import { cjs, esm } from './helpers.mjs';
 
 const C = cjs.CODE;
 
