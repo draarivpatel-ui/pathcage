@@ -120,6 +120,30 @@ What is refused, plainly:
 
 The archive checks `decodeCheck` and `caseInsensitive` are on by default. Only the literal `false` turns them off; any other value, including `0`, `1`, `'true'` or `null`, leaves them on.
 
+### `validateTarEntry(header, options?)`
+
+Pass the decoded metadata for one logical tar entry, including its effective
+uncompressed `size` in bytes. The adapter delegates to `validateArchiveEntry`
+and accepts the same options and shared collision state.
+
+```js
+import { validateTarEntry } from 'pathcage';
+
+const entry = validateTarEntry({
+  name: 'short.txt',
+  type: 'file',
+  size: 42,
+  pax: { path: 'docs/notes.txt' }
+});
+// entry.path is 'docs/notes.txt'
+```
+
+The supported types are `file` (flag `0` or NUL), `directory` (`5`), `symlink`
+(`2`), and `hardlink` (`link` or `1`). Use string flags. PAX `path` and
+`linkpath` take precedence over GNU `longname` and `longlink`, then the base
+`name` and `linkname`. Links remain disabled by default. Use the validated
+path for extraction and make sure your reader uses the same metadata precedence.
+
 ### `createArchiveGuard(options?)`
 
 Stateful wrapper around `validateArchiveEntry` that tracks cumulative limits and collisions across an entire archive.
