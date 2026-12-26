@@ -144,6 +144,18 @@ The supported types are `file` (flag `0` or NUL), `directory` (`5`), `symlink`
 `name` and `linkname`. Links remain disabled by default. Use the validated
 path for extraction and make sure your reader uses the same metadata precedence.
 
+Pass the same `state` object to every call of one archive. Without it there are
+no collision checks and no total limits.
+
+```js
+const state = { seen: new Set(), files: 0, totalSize: 0 };
+for (const header of headers) validateTarEntry(header, { state });
+```
+
+A `size` in the PAX data is not read, so give the effective size in `size`.
+`null` in `longname`, `longlink` or a PAX name is refused; leave the field out
+instead.
+
 ### `createArchiveGuard(options?)`
 
 Stateful wrapper around `validateArchiveEntry` that tracks cumulative limits and collisions across an entire archive.

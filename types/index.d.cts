@@ -123,7 +123,7 @@ export interface TarHeader {
   name: string;
   type: ArchiveEntryType | 'link' | '0' | '\0' | '1' | '2' | '5';
   size?: number;
-  linkname?: string;
+  linkname?: string | null;
   longname?: string;
   longlink?: string;
   pax?: { path?: string; linkpath?: string } | null;
