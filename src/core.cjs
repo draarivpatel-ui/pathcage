@@ -40,22 +40,25 @@ const CODE = Object.freeze({
 });
 
 class PathCageError extends Error {
-  constructor(code, reason, input, cause) {
+  constructor(code, reason, input, cause, conflictsWith) {
     super(code + ': ' + reason);
     this.name = 'PathCageError';
     this.code = code;
     this.reason = reason;
     this.input = input;
     if (cause !== undefined) this.cause = cause;
+    if (conflictsWith !== undefined) this.conflictsWith = conflictsWith;
   }
 
   toJSON() {
-    return { name: this.name, code: this.code, reason: this.reason, input: this.input };
+    const json = { name: this.name, code: this.code, reason: this.reason, input: this.input };
+    if (this.conflictsWith !== undefined) json.conflictsWith = this.conflictsWith;
+    return json;
   }
 }
 
-function fail(code, reason, input, cause) {
-  throw new PathCageError(code, reason, input, cause);
+function fail(code, reason, input, cause, conflictsWith) {
+  throw new PathCageError(code, reason, input, cause, conflictsWith);
 }
 
 // Reserved device names are matched before the first dot. Windows reserves
@@ -1154,15 +1157,21 @@ function createCage(rootDir, options) {
     if (!Array.isArray(inputs)) {
       fail(CODE.INVALID_INPUT, 'inputs must be an array', inputs);
     }
-    const seen = new Set();
+    const seen = new Map();
     const merged = callOptions(localOptions);
     return inputs.map((input) => {
       const result = assertInside(input, localOptions);
       const key = collisionKey(result, merged);
       if (seen.has(key)) {
-        fail(CODE.DUPLICATE_PATH, 'duplicate or case-insensitive colliding path', input);
+        fail(
+          CODE.DUPLICATE_PATH,
+          'duplicate or case-insensitive colliding path',
+          input,
+          undefined,
+          seen.get(key)
+        );
       }
-      seen.add(key);
+      seen.set(key, input);
       return result;
     });
   }
