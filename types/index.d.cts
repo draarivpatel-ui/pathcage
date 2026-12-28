@@ -52,7 +52,9 @@ export declare class PathCageError extends Error {
   readonly reason: string;
   readonly input: unknown;
   readonly cause?: unknown;
-  toJSON(): { name: string; code: string; reason: string; input: unknown };
+  /** First input in the batch that this input collided with. Present only on duplicate path errors. */
+  readonly conflictsWith?: unknown;
+  toJSON(): { name: string; code: string; reason: string; input: unknown; conflictsWith?: unknown };
 }
 
 export interface ResolveOptions {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cjs, esm, throwsCode } from './helpers.mjs';
+import { cjs, esm, tempDir, throwsCode } from './helpers.mjs';
 
 const C = cjs.CODE;
 
@@ -25,6 +25,49 @@ test('PathCageError.toJSON returns a stable serializable shape', () => {
   assert.deepEqual(Object.keys(error.toJSON()).sort(), ['code', 'input', 'name', 'reason']);
   assert.equal(JSON.parse(JSON.stringify(error)).code, C.ABSOLUTE_PATH);
 });
+
+test('validateBatch collision error names both paths for a case collision', () => {
+  const t = tempDir('batch-conflict-case');
+  try {
+    const cage = cjs.createCage(t.dir);
+    const error = throwsCode(
+      () => cage.validateBatch(['README.md', 'readme.md']),
+      C.DUPLICATE_PATH
+    );
+    assert.equal(error.input, 'readme.md');
+    assert.equal(error.conflictsWith, 'README.md');
+    assert.equal(error.toJSON().conflictsWith, 'README.md');
+    assert.equal(JSON.parse(JSON.stringify(error)).conflictsWith, 'README.md');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('validateBatch collision error names both paths for a Unicode collision', () => {
+  const t = tempDir('batch-conflict-unicode');
+  try {
+    const cage = cjs.createCage(t.dir);
+    const error = throwsCode(
+      () => cage.validateBatch(['caf\u00E9.txt', 'cafe\u0301.txt']),
+      C.DUPLICATE_PATH
+    );
+    assert.equal(error.input, 'cafe\u0301.txt');
+    assert.equal(error.conflictsWith, 'caf\u00E9.txt');
+    assert.equal(error.toJSON().conflictsWith, 'caf\u00E9.txt');
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('other errors carry no conflictsWith field', () => {
+  const error = throwsCode(
+    () => cjs.resolveSafePath('../secret', { root: '/app/uploads' }),
+    C.TRAVERSAL
+  );
+  assert.equal('conflictsWith' in error, false);
+  assert.equal('conflictsWith' in error.toJSON(), false);
+});
+
 
 test('PathCageError constructor is shared between ESM and CJS', () => {
   assert.equal(esm.PathCageError, cjs.PathCageError);

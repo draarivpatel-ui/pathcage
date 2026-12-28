@@ -207,7 +207,7 @@ Every rejection throws a `PathCageError` with:
 - `code`: a stable `ERR_PATHCAGE_*` string.
 - `reason`: human-readable explanation.
 - `input`: the original value that was rejected.
-- `toJSON()`: serializable `{ name, code, reason, input }`.
+- `toJSON()`: serializable `{ name, code, reason, input }`, plus `conflictsWith` on duplicate path errors from `validateBatch`, naming the first input the offending value collided with.
 
 ## Framework examples
 
