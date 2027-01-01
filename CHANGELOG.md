@@ -1,10 +1,10 @@
 # Changelog
 
-## 1.3.0 (2026-12-31)
+## 1.3.0
 
 ### Added
 
-- Duplicate path errors now name the first conflicting input in `conflictsWith`, including in the serializable `toJSON()` form.
+- Duplicate path errors now name the first conflicting input in `conflictsWith`, including in the serializable `toJSON()` form. Contributed by @Ibeuk in #18.
 
 ## 1.2.0 (2026-12-26)
 
@@ -29,7 +29,7 @@
 
 ### Security
 
-- Chains of symlinks are checked as a whole when `allowSymlinks` or `allowSymlinksInsideRoot` is turned on. See GHSA-cvp9-9h35-xgm4.
+- Chains of symlinks are checked as a whole when `allowSymlinks` or `allowSymlinksInsideRoot` is turned on. See GHSA-cvp9-9h35-xgm4. A harmless link such as `lib/../x` is refused too when symlinks are allowed.
 - Every entry point applies the same path rules.
 
 ### Fixed
